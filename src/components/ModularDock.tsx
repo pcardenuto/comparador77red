@@ -678,11 +678,21 @@ export function ModularDock({
                     value={settings.model}
                     onChange={(e) => onUpdateSettings({ model: e.target.value as AppSettings['model'] })}
                   >
-                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Recomendado — Rápido &amp; Preciso)</option>
-                    <option value="gemini-4-argon">Gemini 4 Argon (Raciocínio Editorial Avançado)</option>
+                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (5 págs/min no Free Tier)</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Alta Cota Gratuita • Rápido)</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (Máxima Cota Gratuita)</option>
+                    <option value="gemini-4-argon">Gemini 4 Argon (Raciocínio Editorial)</option>
                     <option value="gemini-4-carbon">Gemini 4 Carbon (Máxima Profundidade)</option>
-                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (Ultra-rápido / Econômico)</option>
                   </select>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', marginTop: 4, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={settings.fallbackOnRateLimit}
+                      onChange={(e) => onUpdateSettings({ fallbackOnRateLimit: e.target.checked })}
+                    />
+                    <span>Modo Anti-429 Gratuito (alternar auto p/ Flash-Lite se atingir 5 req/min)</span>
+                  </label>
 
                   <label style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                     Estilo de Tradução PT-BR:

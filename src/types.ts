@@ -98,11 +98,13 @@ export type GeminiModelOption =
   | 'gemini-4-hydrogen'
   | 'gemini-4-argon'
   | 'gemini-4-carbon'
-  | 'gemini-3.5-flash-lite';
+  | 'gemini-3.5-flash-lite'
+  | 'gemini-3.1-flash-lite';
 
 export interface AppSettings {
   geminiApiKey: string;
   model: GeminiModelOption;
+  fallbackOnRateLimit: boolean;
   translationStyle: TranslationStyleMode;
   autoTranslateOnNavigate: boolean;
   fontScale: number;

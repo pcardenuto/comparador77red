@@ -36,6 +36,7 @@ const SETTINGS_KEY = 'cpr_1to1_settings_v2';
 export const DEFAULT_SETTINGS: AppSettings = {
   geminiApiKey: '',
   model: 'gemini-4-hydrogen',
+  fallbackOnRateLimit: true,
   translationStyle: 'rpg_hybrid',
   autoTranslateOnNavigate: false,
   fontScale: 1.04,

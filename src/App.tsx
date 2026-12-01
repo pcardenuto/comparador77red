@@ -15,6 +15,7 @@ import {
   Moon,
   RefreshCw,
   Sparkles,
+  Square,
   Sun,
 } from 'lucide-react';
 
@@ -30,7 +31,7 @@ import type {
 } from './types';
 import { BASE_STREETSLANG_DICTIONARY, findChapterForPdfPage } from './data/cyberpunkIndex';
 import { extractPage1to1 } from './lib/pdfExtractor';
-import { translateAndVerifyPage1to1 } from './lib/geminiTranslator';
+import { TranslationAbortedError, translateAndVerifyPage1to1 } from './lib/geminiTranslator';
 import {
   getAllCachedPages,
   getAllPageNotes,
@@ -88,6 +89,8 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const readerScrollRef = useRef<HTMLDivElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const autoAttemptedPageRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -218,6 +221,13 @@ export function App() {
   // Extract 1:1 deterministic text + load cached translation & note whenever currentPdfPage changes
   useEffect(() => {
     if (!pdfDoc) return;
+    // Cancel any running translation from a previous page
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    autoAttemptedPageRef.current = null;
+
     let cancelled = false;
     setExtractingPage(true);
 
@@ -248,6 +258,16 @@ export function App() {
     };
   }, [pdfDoc, currentPdfPage]);
 
+  const stopPageTranslation = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setTranslating(false);
+    setTranslateProgress('');
+    showToast('Tradução interrompida.');
+  }, [showToast]);
+
   const runPageTranslation = useCallback(
     async (forceRetranslate = false) => {
       if (!extraction) return;
@@ -259,33 +279,63 @@ export function App() {
         return;
       }
 
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const targetPdfPage = extraction.pdfPage;
+
       setTranslating(true);
       setTranslateProgress('Iniciando tradução e verificação 1:1...');
       try {
         const record = await translateAndVerifyPage1to1({
           apiKey: settings.geminiApiKey,
           model: settings.model,
+          fallbackOnRateLimit: settings.fallbackOnRateLimit,
           style: settings.translationStyle,
           extraction,
-          onProgress: (stage) => setTranslateProgress(stage),
+          onProgress: (stage) => {
+            if (!controller.signal.aborted) setTranslateProgress(stage);
+          },
+          signal: controller.signal,
         });
+        if (controller.signal.aborted) return;
+
         await saveCachedPage(record);
-        setPageRecord(record);
+        if (currentPdfPage === targetPdfPage) {
+          setPageRecord(record);
+        }
         setCachedPagesSet((prev) => new Set(prev).add(record.pdfPage));
         showToast(
-          `Página ${record.bookPage} traduzida e revisada (${record.verifiedCount}/${record.totalCount} sentenças 1:1)!`
+          `Página ${record.bookPage} traduzida (${record.verifiedCount}/${record.totalCount} sentenças 1:1 • ${record.modelUsed})!`
         );
       } catch (err) {
+        if (err instanceof TranslationAbortedError || controller.signal.aborted) {
+          return;
+        }
         showToast(err instanceof Error ? err.message : 'Erro ao traduzir página com Gemini.');
       } finally {
-        setTranslating(false);
-        setTranslateProgress('');
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+          setTranslating(false);
+          setTranslateProgress('');
+        }
       }
     },
-    [extraction, pageRecord, settings.geminiApiKey, settings.model, settings.translationStyle, showToast]
+    [
+      extraction,
+      pageRecord,
+      settings.geminiApiKey,
+      settings.model,
+      settings.fallbackOnRateLimit,
+      settings.translationStyle,
+      currentPdfPage,
+      showToast,
+    ]
   );
 
-  // Auto-translate on page turn if enabled and uncached
+  // Auto-translate AT MOST ONCE per page turn if enabled and uncached (never infinite-loops on error/cancel)
   useEffect(() => {
     if (
       settings.autoTranslateOnNavigate &&
@@ -295,8 +345,10 @@ export function App() {
       !extractingPage &&
       !pageRecord &&
       !translating &&
-      extraction.totalSentences > 0
+      extraction.totalSentences > 0 &&
+      autoAttemptedPageRef.current !== currentPdfPage
     ) {
+      autoAttemptedPageRef.current = currentPdfPage;
       runPageTranslation(false);
     }
   }, [
@@ -528,10 +580,21 @@ export function App() {
 
             {/* 1:1 STATUS OR TRANSLATE CTA */}
             {translating ? (
-              <button className="btn-primary-translate" disabled>
-                <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
-                <span>Traduzindo 1:1...</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button className="btn-primary-translate" disabled>
+                  <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
+                  <span>Traduzindo...</span>
+                </button>
+                <button
+                  className="icon-btn"
+                  style={{ border: '1px solid var(--accent-red)', color: 'var(--accent-red)', padding: '5px 10px' }}
+                  onClick={stopPageTranslation}
+                  title="Interromper tradução imediatamente"
+                >
+                  <Square size={12} fill="currentColor" />
+                  <span>Parar</span>
+                </button>
+              </div>
             ) : pageRecord ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <span className="status-verified-pill" title="Todas as sentenças em inglês foram extraídas deterministicamente e verificadas 1:1">
@@ -692,8 +755,19 @@ export function App() {
               {/* TRANSLATION PROGRESS BANNER */}
               {translating && (
                 <div className="page-summary-strip">
-                  <div className="page-summary-card" style={{ borderLeftColor: 'var(--accent-cyan)', color: 'var(--accent-cyan)' }}>
+                  <div
+                    className="page-summary-card"
+                    style={{ borderLeftColor: 'var(--accent-cyan)', color: 'var(--accent-cyan)', alignItems: 'center' }}
+                  >
                     <span>⚡ {translateProgress || 'Traduzindo e revisando sentenças 1:1 com Gemini...'}</span>
+                    <button
+                      className="icon-btn"
+                      style={{ border: '1px solid var(--border-strong)', color: 'var(--text-primary)', padding: '4px 10px' }}
+                      onClick={stopPageTranslation}
+                    >
+                      <Square size={11} fill="currentColor" />
+                      <span>Parar</span>
+                    </button>
                   </div>
                 </div>
               )}
