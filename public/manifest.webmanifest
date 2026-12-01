@@ -1,0 +1,17 @@
+{
+  "name": "Cyberpunk RED — Comparador 1:1",
+  "short_name": "CPR 1:1",
+  "description": "Leitor e comparador bilíngue 1:1 (EN ⇄ PT-BR) página por página para Cyberpunk RED, com radar de Streetslang, Lore e Regras.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#e03131",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
